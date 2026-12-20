@@ -66,6 +66,18 @@ export interface CreateRpaTaskPayload {
   applyMessage?: string
 }
 
+/** 平台标识：与后端 adapter.platform() 保持一致 */
+export const PLATFORM_BOSS = 'BOSS_ZHIPIN'
+export const PLATFORM_LOCAL_MOCK = 'LOCAL_MOCK'
+
+/** LOCAL_MOCK 固定入口（与后端 LocalMockAdapter.FIXED_JOB_URL 一致，不允许用户改写） */
+export const LOCAL_MOCK_JOB_URL = 'http://localhost:5173/mock-recruitment/job/1'
+
+/** 是否为本地模拟平台：用于任务标识、文案与成功提示的区分 */
+export function isMockPlatform(platform: string | null | undefined): boolean {
+  return platform === PLATFORM_LOCAL_MOCK
+}
+
 export const RPA_STATUS_LABELS: Record<RpaTaskStatus, string> = {
   PENDING: '待启动',
   STARTING: '启动中',

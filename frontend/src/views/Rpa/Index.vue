@@ -3,6 +3,9 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  LOCAL_MOCK_JOB_URL,
+  PLATFORM_BOSS,
+  PLATFORM_LOCAL_MOCK,
   RPA_ACTIVE_STATUSES,
   RPA_STATUS_LABELS,
   cancelTask,
@@ -10,6 +13,7 @@ import {
   createTask,
   getLogs,
   getTask,
+  isMockPlatform,
   listTasks,
   pauseTask,
   regenerateMessage,
@@ -31,12 +35,20 @@ const jobs = ref<JobSummary[]>([])
 const resumes = ref<ResumeSummary[]>([])
 const versions = ref<ResumeVersionSummary[]>([])
 const createForm = reactive({
+  platform: PLATFORM_BOSS,
   jobId: null as number | null,
   resumeId: null as number | null,
   resumeVersionId: null as number | null,
   jobUrl: '',
   applyMessage: '',
 })
+
+/** LOCAL_MOCK 固定地址只读，BOSS 仍按岗位外部链接预填 */
+const isMockForm = computed(() => isMockPlatform(createForm.platform))
+
+function platformLabel(platform: string | null | undefined): string {
+  return isMockPlatform(platform) ? 'LOCAL_MOCK 本地模拟' : 'BOSS 直聘'
+}
 
 // ---------------- 任务列表 ----------------
 const tasks = ref<RpaTaskItem[]>([])
@@ -150,7 +162,24 @@ async function openCreate(): Promise<void> {
   }
 }
 
+/** 切换平台：LOCAL_MOCK 固定地址并默认选中演示岗位；BOSS 清空后按岗位外部链接预填 */
+function onPlatformChange(platform: string): void {
+  if (isMockPlatform(platform)) {
+    createForm.jobUrl = LOCAL_MOCK_JOB_URL
+    const demo = jobs.value.find((job) => (job.company ?? '').includes('模拟'))
+    if (demo && !jobs.value.some((job) => job.id === createForm.jobId)) {
+      createForm.jobId = demo.id
+    }
+    return
+  }
+  createForm.jobUrl = ''
+}
+
 async function onJobChange(jobId: number | null): Promise<void> {
+  if (isMockForm.value) {
+    createForm.jobUrl = LOCAL_MOCK_JOB_URL
+    return
+  }
   createForm.jobUrl = ''
   if (!jobId) return
   try {
@@ -187,7 +216,9 @@ async function submitCreate(): Promise<void> {
     ElMessage.warning('请选择简历版本')
     return
   }
-  if (!/^https?:\/\/(www\.)?zhipin\.com\//.test(createForm.jobUrl.trim())) {
+  if (isMockForm.value) {
+    createForm.jobUrl = LOCAL_MOCK_JOB_URL
+  } else if (!/^https?:\/\/(www\.)?zhipin\.com\//.test(createForm.jobUrl.trim())) {
     ElMessage.warning('请填写 BOSS 直聘（zhipin.com）岗位链接')
     return
   }
@@ -196,11 +227,15 @@ async function submitCreate(): Promise<void> {
     const res = await createTask({
       jobId: createForm.jobId,
       resumeVersionId: createForm.resumeVersionId,
-      targetPlatform: 'BOSS_ZHIPIN',
+      targetPlatform: createForm.platform,
       jobUrl: createForm.jobUrl.trim(),
       applyMessage: createForm.applyMessage.trim() || undefined,
     })
-    ElMessage.success('任务已创建，可点击启动开始执行')
+    ElMessage.success(
+      isMockForm.value
+        ? '模拟投递任务已创建（LOCAL_MOCK 本地模拟环境，仅演示用）'
+        : '任务已创建，可点击启动开始执行',
+    )
     createVisible.value = false
     await loadTasks()
     void selectTask(res.data.id)
@@ -341,7 +376,11 @@ async function onConfirm(): Promise<void> {
     const res = await confirmTask(detail.value.id)
     detail.value = res.data.task
     if (res.data.result === 'SUCCESS') {
-      ElMessage.success('投递成功，已写入投递记录')
+      ElMessage.success(
+        isMockPlatform(detail.value.targetPlatform)
+          ? '模拟投递完成：已写入演示投递记录（LOCAL_MOCK，非真实招聘平台投递）'
+          : '投递成功，已写入投递记录',
+      )
       void loadTasks()
     } else {
       ElMessage.warning('未检测到明确的提交成功标识，请在浏览器中确认后重试')
@@ -418,7 +457,12 @@ onBeforeUnmount(() => {
             <template #default="{ row }">
               <div class="job-cell">
                 <span class="job-position">{{ row.jobPosition }}</span>
-                <span class="job-company">{{ row.jobCompany || '未注明公司' }}</span>
+                <span class="job-company">
+                  {{ row.jobCompany || '未注明公司' }}
+                  <el-tag v-if="isMockPlatform(row.targetPlatform)" size="small" type="info" effect="plain">
+                    LOCAL_MOCK 模拟
+                  </el-tag>
+                </span>
               </div>
             </template>
           </el-table-column>
@@ -510,7 +554,7 @@ onBeforeUnmount(() => {
             <div>
               <h3 class="detail-position">{{ detail.jobPosition }}</h3>
               <p class="detail-company">
-                {{ detail.jobCompany || '未注明公司' }} · BOSS 直聘 · 简历 v{{ detail.versionNumber ?? '-' }}
+                {{ detail.jobCompany || '未注明公司' }} · {{ platformLabel(detail.targetPlatform) }} · 简历 v{{ detail.versionNumber ?? '-' }}
               </p>
             </div>
             <el-tag :type="statusTagType(detail.status)" effect="plain" size="large">
@@ -546,7 +590,9 @@ onBeforeUnmount(() => {
             class="status-alert"
           >
             <template #title>
-              投递成功，已写入投递记录
+              {{ isMockPlatform(detail.targetPlatform)
+                ? '模拟投递完成，已写入演示投递记录（LOCAL_MOCK 本地模拟环境，非真实招聘平台投递）'
+                : '投递成功，已写入投递记录' }}
               <el-button
                 v-if="detail.applicationId"
                 link
@@ -612,7 +658,23 @@ onBeforeUnmount(() => {
     <el-dialog v-model="createVisible" title="新建智能投递任务" width="560px">
       <el-form label-width="96px">
         <el-form-item label="目标平台">
-          <el-tag effect="plain">BOSS 直聘（zhipin.com）</el-tag>
+          <el-select
+            v-model="createForm.platform"
+            class="full-width"
+            data-testid="rpa-platform-select"
+            @change="onPlatformChange"
+          >
+            <el-option :value="PLATFORM_BOSS" label="BOSS 直聘（真实平台，需自行登录）" />
+            <el-option :value="PLATFORM_LOCAL_MOCK" label="LOCAL_MOCK（本地模拟招聘环境，演示用）" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="isMockForm" label="环境说明">
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            title="本地模拟招聘环境：页面为系统内置模拟页，投递结果写入演示投递记录，不代表真实招聘平台投递成功"
+          />
         </el-form-item>
         <el-form-item label="岗位" required>
           <el-select
@@ -634,7 +696,8 @@ onBeforeUnmount(() => {
         <el-form-item label="岗位链接" required>
           <el-input
             v-model="createForm.jobUrl"
-            placeholder="https://www.zhipin.com/job_detail/..."
+            :readonly="isMockForm"
+            :placeholder="isMockForm ? 'LOCAL_MOCK 固定入口，无需填写' : 'https://www.zhipin.com/job_detail/...'"
             data-testid="rpa-job-url"
           />
         </el-form-item>
@@ -669,7 +732,9 @@ onBeforeUnmount(() => {
           />
         </el-form-item>
         <p class="create-hint">
-          启动后浏览器仅做信息预填，登录、验证码与最终发送均由你本人操作；平台不保存招聘账号密码。
+          {{ isMockForm
+            ? 'LOCAL_MOCK 为本地模拟招聘环境，浏览器自动打开系统内置模拟页完成填写与上传，投递记录会标记为 RPA_LOCAL_MOCK。'
+            : '启动后浏览器仅做信息预填，登录、验证码与最终发送均由你本人操作；平台不保存招聘账号密码。' }}
         </p>
       </el-form>
       <template #footer>

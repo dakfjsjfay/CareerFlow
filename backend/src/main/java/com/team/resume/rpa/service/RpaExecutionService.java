@@ -246,6 +246,7 @@ public class RpaExecutionService {
         CreateApplicationRequest createRequest = new CreateApplicationRequest();
         createRequest.setJobId(task.getJobId());
         createRequest.setResumeVersionId(task.getResumeVersionId());
+        createRequest.setChannel(channelFor(task));
         try {
             ApplicationVO application = applicationService.create(userId, createRequest);
             return application.getId();
@@ -254,6 +255,19 @@ public class RpaExecutionService {
                     "投递记录创建失败，未绑定任何历史记录：" + e.getMessage());
             throw e;
         }
+    }
+
+    /** 按平台映射投递渠道：本地模拟平台单独标记，BOSS 直聘记为招聘平台，未知平台不冒认招聘平台 */
+    private String channelFor(RpaTask task) {
+        String platform = task.getTargetPlatform();
+        if ("LOCAL_MOCK".equalsIgnoreCase(platform)) {
+            return ApplicationService.CHANNEL_RPA_LOCAL_MOCK;
+        }
+        if ("BOSS_ZHIPIN".equalsIgnoreCase(platform)) {
+            return ApplicationService.CHANNEL_JOB_BOARD;
+        }
+        logService.warn(task, RpaSteps.SUBMIT, "未知投递平台：" + platform + "，投递渠道按手工 MANUAL 记录");
+        return ApplicationService.CHANNEL_MANUAL;
     }
 
     /** 条件回填 application_id 并流转 SUBMITTED；绑定冲突不可补偿，流转失败走安全补偿 */

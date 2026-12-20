@@ -622,7 +622,9 @@
 
 规则：
 
-- `channel` 取值 `MANUAL/OFFICIAL_SITE/JOB_BOARD/REFERRAL`，默认 `MANUAL`。
+- `channel` 取值 `MANUAL/OFFICIAL_SITE/JOB_BOARD/REFERRAL`，默认 `MANUAL`；非法值返回 400。
+- `RPA_LOCAL_MOCK` 为 RPA 本地模拟平台（LOCAL_MOCK）自动投递专用渠道，由 confirm 链路写入，不接受前端手工传入；BOSS 直聘自动投递记为 `JOB_BOARD`。
+- `appliedUrl`、`appliedAt` 为 2.0 规划字段，当前接口尚未接收，手工投递仅落 `channel` 默认值。
 - 继续校验 `resumeVersionId` 属于当前用户，且 `jobId` 可见。
 - 不新增自动投递接口。
 
@@ -643,7 +645,7 @@
 
 - 所有新增接口为增量，旧前端不受影响。
 - `POST /api/resumes/{id}/export` 请求体新增字段均为可选，旧调用保持可用。
-- `POST /api/applications` 新增 `channel`、`appliedUrl` 可选，旧调用默认 `MANUAL`。
+- `POST /api/applications` 新增 `channel` 可选（已实现，另含 RPA 自动写入的 `RPA_LOCAL_MOCK`）；`appliedUrl` 仍为规划项、旧调用不受影响。
 - `GET /api/jobs` 未来可增加 `companyId` 筛选，但默认行为不变。
 - 不修改 `Result` 结构、不改变已有错误码语义。
 

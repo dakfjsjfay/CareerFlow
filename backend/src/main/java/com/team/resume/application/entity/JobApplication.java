@@ -29,6 +29,9 @@ public class JobApplication {
     /** ApplicationStatus 枚举名 */
     private String status;
 
+    /** 投递渠道：MANUAL / OFFICIAL_SITE / JOB_BOARD / REFERRAL / RPA_LOCAL_MOCK，为空时由数据库默认 MANUAL */
+    private String channel;
+
     private LocalDateTime appliedAt;
 
     /** 下次跟进提醒时间；为空时按 updated_at + 3 天计算 */

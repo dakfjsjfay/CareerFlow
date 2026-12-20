@@ -286,7 +286,7 @@ erDiagram
 | user_id | BIGINT NOT NULL, INDEX | 归属用户 |
 | job_id | BIGINT NOT NULL, INDEX | 关联岗位 |
 | resume_version_id | BIGINT NOT NULL, INDEX | 投递时使用的简历版本 |
-| channel | VARCHAR(30) NOT NULL DEFAULT 'MANUAL' | ⭐ 2.0 新增：MANUAL / OFFICIAL_SITE / JOB_BOARD / REFERRAL |
+| channel | VARCHAR(30) NOT NULL DEFAULT 'MANUAL' | ⭐ 2.0 新增：MANUAL（手工默认）/ OFFICIAL_SITE / JOB_BOARD（含 BOSS 直聘自动投递）/ REFERRAL / RPA_LOCAL_MOCK（LOCAL_MOCK 本地模拟平台自动投递，仅 RPA confirm 写入） |
 | applied_url | VARCHAR(500) NULL | ⭐ 2.0 新增：实际投递页面链接 |
 | status | VARCHAR(30) NOT NULL | 见状态机 |
 | applied_at | DATETIME | 投递时间 |

@@ -14,4 +14,7 @@ public class CreateApplicationRequest {
 
     @NotNull(message = "简历版本不能为空")
     private Long resumeVersionId;
+
+    /** 投递渠道；不传时按 MANUAL 处理（手工投递默认行为不变） */
+    private String channel;
 }

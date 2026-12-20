@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -40,6 +41,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.microsoft.playwright.Page;
+import com.team.resume.application.dto.CreateApplicationRequest;
 import com.team.resume.application.service.ApplicationService;
 import com.team.resume.application.vo.ApplicationVO;
 import com.team.resume.common.BusinessException;
@@ -167,6 +169,33 @@ class RpaExecutionConfirmTest {
         verify(sessionManager, times(1)).close(TASK_ID);
         assertEquals(RpaTaskStatus.SUBMITTED.name(), state.get().getStatus());
         assertEquals(APPLICATION_ID, state.get().getApplicationId());
+        ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
+        verify(applicationService).create(eq(USER_ID), captor.capture());
+        assertEquals("RPA_LOCAL_MOCK", captor.getValue().getChannel());
+    }
+
+    @Test
+    @DisplayName("未知平台：渠道不冒认为 JOB_BOARD，回退 MANUAL 并记告警")
+    void unknownPlatformFallsBackToManualChannel() {
+        state.set(task(RpaTaskStatus.WAITING_CONFIRM, null, "UNKNOWN_PLATFORM"));
+
+        service.confirm(USER_ID, TASK_ID, submitRequest());
+
+        ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
+        verify(applicationService).create(eq(USER_ID), captor.capture());
+        assertEquals("MANUAL", captor.getValue().getChannel());
+    }
+
+    @Test
+    @DisplayName("BOSS 平台确认：投递记录渠道记为 JOB_BOARD")
+    void bossConfirmUsesJobBoardChannel() {
+        state.set(task(RpaTaskStatus.WAITING_CONFIRM, null, "BOSS_ZHIPIN"));
+
+        service.confirm(USER_ID, TASK_ID, submitRequest());
+
+        ArgumentCaptor<CreateApplicationRequest> captor = ArgumentCaptor.forClass(CreateApplicationRequest.class);
+        verify(applicationService).create(eq(USER_ID), captor.capture());
+        assertEquals("JOB_BOARD", captor.getValue().getChannel());
     }
 
     @Test
@@ -375,7 +404,12 @@ class RpaExecutionConfirmTest {
         assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS), "并发确认应在 10 秒内完成");
 
         assertEquals(null, failure.get(), () -> "并发确认不应抛未预期异常：" + failure.get());
-        assertEquals("SUCCESS", firstResult.get());
+        // 两个线程谁先拿到 job 锁不确定：只允许一成一败，且失败方必须是业务冲突 409
+        java.util.List<String> results = java.util.List.of(firstResult.get(), secondResult.get());
+        assertEquals(1, results.stream().filter("SUCCESS"::equals).count(),
+                () -> "同一岗位并发确认只允许一个成功，实际=" + results);
+        assertEquals(1, results.stream().filter("CONFLICT-409"::equals).count(),
+                () -> "失败方应返回业务冲突 409，实际=" + results);
         assertEquals(1, submits.get(), "同一岗位只允许触发一次页面提交");
         verify(applicationService, times(1)).create(eq(USER_ID), any());
     }

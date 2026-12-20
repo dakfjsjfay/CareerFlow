@@ -45,5 +45,8 @@ OpprtunityHub-Agent/
 # ===== 本地数据备份（含真实业务数据，禁止提交） =====
 database/backup/
 
+# ===== 本地运行证据/临时态（含登录 Token，禁止提交） =====
+.runtime/
+
 # ===== 与本项目无关的本地文档导出产物 =====
 projects/

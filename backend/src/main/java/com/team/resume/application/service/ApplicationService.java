@@ -9,8 +9,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -54,6 +57,14 @@ public class ApplicationService {
     private static final int FOLLOW_UP_DAYS = 3;
     private static final String ACTION_COMPLETED = "COMPLETED";
 
+    /** 手工投递默认渠道：不传 channel 的旧请求保持与数据库默认值一致 */
+    public static final String CHANNEL_MANUAL = "MANUAL";
+    /** 合法投递渠道（docs/database.md §4 四类 + RPA 本地模拟投递） */
+    public static final String CHANNEL_JOB_BOARD = "JOB_BOARD";
+    public static final String CHANNEL_RPA_LOCAL_MOCK = "RPA_LOCAL_MOCK";
+    public static final Set<String> ALLOWED_CHANNELS =
+            Set.of(CHANNEL_MANUAL, "OFFICIAL_SITE", CHANNEL_JOB_BOARD, "REFERRAL", CHANNEL_RPA_LOCAL_MOCK);
+
     private final JobApplicationMapper applicationMapper;
     private final ApplicationHistoryMapper historyMapper;
     private final JobMapper jobMapper;
@@ -90,6 +101,7 @@ public class ApplicationService {
         application.setJobId(job.getId());
         application.setResumeVersionId(version.getId());
         application.setStatus(ApplicationStatus.APPLIED.name());
+        application.setChannel(resolveChannel(request.getChannel()));
         application.setAppliedAt(now);
         application.setUpdatedAt(now);
         try {
@@ -116,6 +128,22 @@ public class ApplicationService {
         return applicationMapper.selectCount(new LambdaQueryWrapper<JobApplication>()
                 .eq(JobApplication::getUserId, userId)
                 .eq(JobApplication::getJobId, jobId)) > 0;
+    }
+
+    /**
+     * 渠道归一化：为空按 MANUAL（与数据库默认值一致，旧调用行为不变）；
+     * 非法值直接 400，不落库。
+     */
+    private String resolveChannel(String channel) {
+        if (channel == null || channel.isBlank()) {
+            return CHANNEL_MANUAL;
+        }
+        String normalized = channel.trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_CHANNELS.contains(normalized)) {
+            throw new BusinessException(400, "不支持的投递渠道：" + channel
+                    + "，可选值：" + String.join(" / ", new TreeSet<>(ALLOWED_CHANNELS)));
+        }
+        return normalized;
     }
 
     public PageResult<ApplicationVO> list(Long userId, long page, long size, String status) {

@@ -1,0 +1,2 @@
+﻿id	company	position	city	salary	source_type	verification_status	visibility	external_url
+18	云帆科技（模拟企业）	前端开发工程师（校招）	上海 · 浦东新区	18-28K · 14薪	DEMO	DEMO	PUBLIC	http://localhost:5173/mock-recruitment/job/1

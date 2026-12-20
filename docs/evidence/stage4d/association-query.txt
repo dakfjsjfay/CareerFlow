@@ -1,0 +1,2 @@
+﻿rpa_task_id	user_id	job_id	resume_version_id	rpa_status	application_id	active_token	application_status	applied_at
+16	17	4	19	SUBMITTED	8	NULL	APPLIED	2026-12-20 21:46:19

@@ -1,0 +1,17 @@
+﻿mysql : mysql: [Warning] Using a password on the command line interface can be insecure.
+At line:26 char:1
++ mysql -u root -p123456 --default-character-set=utf8mb4 ai_resume -e " ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (mysql: [Warning...an be insecure.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+id	company	position	city	salary	source_type	source_name	verification_status	visibility	created_by	external_url	recruitment_status	created_at
+18	云帆科技（模拟企业）	前端开发工程师（校招）	上海 · 浦东新区	18-28K · 14薪	DEMO	LOCAL_MOCK 模拟平台	DEMO	PUBLIC	NULL	http://localhost:5173/mock-recruitment/job/1	OPEN	2026-12-20 22:26:01
+id	jd_len	jd_head
+18	300	标签：Vue3 / TypeScript / Vite / Element Pl
+job_total_after
+17
+applications_after
+4
+rpa_tasks_after
+10

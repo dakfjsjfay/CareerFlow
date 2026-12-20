@@ -1,0 +1,14 @@
+﻿id	step	level	message
+39	CREATED	INFO	任务创建成功，平台 LOCAL_MOCK
+40	OPEN_PAGE	INFO	状态：PENDING → STARTING
+41	OPEN_PAGE	INFO	已打开岗位页面，等待登录
+42	WAIT_LOGIN	INFO	状态：STARTING → WAITING_LOGIN
+43	WAIT_LOGIN	INFO	检测到已登录
+44	READ_JOB	INFO	状态：WAITING_LOGIN → FILLING
+45	READ_JOB	INFO	已读取岗位信息：{company=云帆科技（模拟企业）, position=前端开发工程师（校招）, salary=18-28K · 14薪, city=上海 · 浦东新区, url=http://localhost:5173/mock-recruitment/job/1}
+46	FILL_FORM	INFO	已填写投递话术（未发送）
+47	UPLOAD_RESUME	INFO	已上传简历文件：阶段D演示简历-v1.pdf
+48	WAIT_CONFIRM	INFO	状态：FILLING → WAITING_CONFIRM
+49	WAIT_CONFIRM	INFO	自动填写完成，等待用户在浏览器中核对并确认提交
+50	DONE	INFO	状态：WAITING_CONFIRM → SUBMITTED
+51	DONE	INFO	投递成功，已写入投递记录 #17

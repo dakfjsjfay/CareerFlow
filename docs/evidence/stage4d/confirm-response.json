@@ -1,0 +1,26 @@
+﻿{
+    "code":  200,
+    "message":  "success",
+    "data":  {
+                 "result":  "SUCCESS",
+                 "task":  {
+                              "id":  16,
+                              "jobId":  4,
+                              "jobCompany":  "ç¾å¢",
+                              "jobPosition":  "åç«¯å¼åå®ä¹ ç",
+                              "resumeVersionId":  19,
+                              "versionNumber":  1,
+                              "targetPlatform":  "LOCAL_MOCK",
+                              "jobUrl":  "http://localhost:5173/mock-recruitment/job/1",
+                              "applyMessage":  "æ¨å¥½ï¼ææ¯è½¯ä»¶ææ¯ä¸ä¸åºå±çï¼çæ Java ä¸ Spring Bootï¼å¸æåºèåç«¯å¼åå®ä¹ çå²ä½ã",
+                              "status":  "SUBMITTED",
+                              "currentStep":  "DONE",
+                              "failureReason":  null,
+                              "applicationId":  8,
+                              "createdAt":  "2026-12-20T21:45:14",
+                              "startedAt":  "2026-12-20T21:45:21",
+                              "finishedAt":  "2026-12-20T21:46:19",
+                              "updatedAt":  "2026-12-20T21:46:19"
+                          }
+             }
+}
