@@ -1,0 +1,6 @@
+﻿app_id	user_id	username	job_id	resume_version_id	channel	status	applied_at
+17	17	staged01	18	19	RPA_LOCAL_MOCK	APPLIED	2026-12-20 22:33:45
+18	19	staged02	18	20	RPA_LOCAL_MOCK	APPLIED	2026-12-20 22:40:36
+task_id	user_id	job_id	target_platform	status	application_id	active_token	created_at
+18	17	18	LOCAL_MOCK	SUBMITTED	17	NULL	2026-12-20 22:33:35
+19	19	18	LOCAL_MOCK	SUBMITTED	18	NULL	2026-12-20 22:39:35
