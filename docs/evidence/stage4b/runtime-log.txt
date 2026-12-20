@@ -1,0 +1,30 @@
+LOCAL_MOCK 子阶段 B 真实运行证据（来源：backend/target/surefire-reports/TEST-...LocalMockAdapterPlaywrightIT.xml 的 system-out，未做任何改写）
+运行命令：mvn test -Dtest=LocalMockAdapterPlaywrightIT （环境变量 RPA_MOCK_IT=true，前端 npm run dev 运行于 5173）
+运行时间：2026-12-20 20:29:14 起，用例耗时 10.35s，结果 Tests run: 2, Failures: 0, Errors: 0
+
+[用例一：fullMockFlow]
+[IT] 页面地址 = http://localhost:5173/mock-recruitment/job/1
+[IT] 岗位信息 = {company=云帆科技（模拟企业）, position=前端开发工程师（校招）, salary=18-28K · 14薪, city=上海 · 浦东新区, url=http://localhost:5173/mock-recruitment/job/1}
+20:29:16.328 [rpa-session-1] INFO com.team.resume.rpa.adapter.LocalMockAdapter -- LOCAL_MOCK 话术填写并回读校验通过，共 48 字
+20:29:16.512 [rpa-session-1] INFO com.team.resume.rpa.adapter.LocalMockAdapter -- LOCAL_MOCK 简历上传成功：测试简历-v1.pdf（124 字节）
+[IT] 页面回显文件 = 测试简历-v1.pdf
+20:29:17.494 [rpa-session-1] INFO com.team.resume.rpa.browser.BrowserSession -- RPA 会话资源已释放：session=1，reason=close，耗时=622ms
+
+[用例二：submitRejectedWithoutResume（反例）]
+20:29:20.228 [rpa-session-2] INFO com.team.resume.rpa.adapter.LocalMockAdapter -- LOCAL_MOCK 话术填写并回读校验通过，共 10 字
+20:29:20.250 [rpa-session-2] WARN com.team.resume.rpa.adapter.LocalMockAdapter -- LOCAL_MOCK 尚未上传简历，拒绝提交
+20:29:20.959 [rpa-session-2] INFO com.team.resume.rpa.browser.BrowserSession -- RPA 会话资源已释放：session=2，reason=close，耗时=704ms
+
+[临时文件生命周期（独立进程每 50ms 轮询 %TEMP%）]
+20:29:16.537 EXIST C:\Users\ASUS\AppData\Local\Temp\careerflow-mock-resume-13371763543092650606 files=
+运行结束后残留目录数 = 0（finally 中已删除临时文件与目录）
+
+[SUCCESS 判定依据]
+submit() 仅当 page.locator("[data-mock-success]").first() 的 count>0 且 isVisible()==true 时返回 SubmitResult.SUCCESS；
+本用例在点击 [data-mock-submit] 后该标识可见（04 截图），且截图与日志同一运行批次（20:29:16）。
+
+[截图文件（同一批次真实产物，来自 backend/target/rpa-mock-it/）]
+01_模拟岗位页面.png  = 01-job-detail.png
+02_话术填写成功.png  = 02-filled-message.png
+03_简历上传成功.png  = 03-resume-uploaded.png
+04_模拟投递成功.png  = 04-submitted.png

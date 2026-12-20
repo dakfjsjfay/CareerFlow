@@ -23,6 +23,13 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true, title: 'AI 对话体验' },
   },
   {
+    // LOCAL_MOCK 本地模拟招聘页：供 RPA 演示使用，公开访问（不接后端、不代表真实平台）
+    path: '/mock-recruitment/job/:id(\\d+)',
+    name: 'MockRecruitmentJob',
+    component: () => import('@/views/MockRecruitment/JobDetail.vue'),
+    meta: { public: true, title: '本地模拟招聘环境' },
+  },
+  {
     path: '/workspace/new',
     name: 'WorkspaceNew',
     component: () => import('@/views/Workspace/index.vue'),

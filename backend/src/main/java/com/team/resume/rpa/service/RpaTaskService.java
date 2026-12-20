@@ -3,7 +3,6 @@ package com.team.resume.rpa.service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -11,6 +10,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.team.resume.application.entity.JobApplication;
 import com.team.resume.application.mapper.JobApplicationMapper;
@@ -36,6 +37,13 @@ import com.team.resume.rpa.vo.RpaTaskVO;
  */
 @Service
 public class RpaTaskService {
+
+    /**
+     * 活动任务占位值：同一用户 + 岗位 + 平台最多一条非终态任务，由唯一索引
+     * uk_rpa_active(user_id, job_id, target_platform, active_token) 兜底；
+     * 终态置 NULL（MySQL 唯一索引允许多个 NULL），历史任务不影响新任务创建。
+     */
+    public static final String ACTIVE_TOKEN = "ACTIVE";
 
     private final RpaTaskMapper taskMapper;
     private final JobMapper jobMapper;
@@ -95,7 +103,7 @@ public class RpaTaskService {
         task.setApplyMessage(applyMessage.trim());
         task.setStatus(RpaTaskStatus.PENDING.name());
         task.setCurrentStep(RpaSteps.CREATED);
-        task.setActiveToken(UUID.randomUUID().toString());
+        task.setActiveToken(ACTIVE_TOKEN);
         task.setCreatedAt(LocalDateTime.now());
         task.setUpdatedAt(LocalDateTime.now());
         try {
@@ -181,12 +189,32 @@ public class RpaTaskService {
         if (target == RpaTaskStatus.STARTING && task.getStartedAt() == null) {
             task.setStartedAt(now);
         }
+        task.setUpdatedAt(now);
         if (target.isTerminal()) {
+            // 终态更新与 active_token 释放合并为同一条 UPDATE：
+            // 1) updateById 会忽略 null 字段，active_token 必须显式 set(NULL) 才能真正释放占位；
+            // 2) 单条语句避免「状态已终态、token 未释放」的中间态永久占用 uk_rpa_active。
             task.setFinishedAt(now);
             task.setActiveToken(null);
+            LambdaUpdateWrapper<RpaTask> update = Wrappers.<RpaTask>lambdaUpdate()
+                    .eq(RpaTask::getId, task.getId())
+                    .set(RpaTask::getStatus, task.getStatus())
+                    .set(RpaTask::getUpdatedAt, now)
+                    .set(RpaTask::getFinishedAt, now)
+                    .set(RpaTask::getActiveToken, null);
+            if (task.getCurrentStep() != null) {
+                update.set(RpaTask::getCurrentStep, task.getCurrentStep());
+            }
+            if (task.getStartedAt() != null) {
+                update.set(RpaTask::getStartedAt, task.getStartedAt());
+            }
+            if (task.getFailureReason() != null) {
+                update.set(RpaTask::getFailureReason, task.getFailureReason());
+            }
+            taskMapper.update(null, update);
+        } else {
+            taskMapper.updateById(task);
         }
-        task.setUpdatedAt(now);
-        taskMapper.updateById(task);
         logService.info(task, task.getCurrentStep(), "状态：" + current.name() + " → " + target.name());
         return task;
     }

@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -91,12 +92,30 @@ public class ApplicationService {
         application.setStatus(ApplicationStatus.APPLIED.name());
         application.setAppliedAt(now);
         application.setUpdatedAt(now);
-        applicationMapper.insert(application);
+        try {
+            applicationMapper.insert(application);
+        } catch (DuplicateKeyException e) {
+            // 命中 uk_application_user_job（并发确认或历史记录）：无法证明归属，按业务冲突上抛
+            throw new BusinessException(409, "该岗位已存在投递记录，无法确认本次投递归属，请人工核查");
+        }
 
         insertHistory(application.getId(), ApplicationStatus.PENDING.name(),
                 ApplicationStatus.APPLIED.name(), "模拟一键投递", now);
 
         return toVO(application, job, version);
+    }
+
+    /**
+     * 是否已存在该用户在该岗位的投递记录（只读，供 RPA 确认前判断是否允许再次提交）。
+     * 不返回记录内容，避免调用方把历史记录误绑定到当前任务。
+     */
+    public boolean existsByUserAndJob(Long userId, Long jobId) {
+        if (userId == null || jobId == null) {
+            return false;
+        }
+        return applicationMapper.selectCount(new LambdaQueryWrapper<JobApplication>()
+                .eq(JobApplication::getUserId, userId)
+                .eq(JobApplication::getJobId, jobId)) > 0;
     }
 
     public PageResult<ApplicationVO> list(Long userId, long page, long size, String status) {

@@ -8,9 +8,11 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.slf4j.Logger;
@@ -58,7 +60,12 @@ public class BrowserSession implements AutoCloseable {
     private final AtomicInteger activeCalls = new AtomicInteger();
 
     private volatile Thread owner;
-    private volatile boolean closed;
+    /** 关闭标记：CAS 保证 close/abandon 只有一方进入关闭流程 */
+    private final AtomicBoolean closed = new AtomicBoolean(false);
+    /** 资源清理只执行一次（close 与 abandon 可能并发触发） */
+    private final AtomicBoolean cleanupStarted = new AtomicBoolean(false);
+    /** 提交与关闭的同步点：call 的「检查 closed + 提交」与 close 的「置位 + 提交清理」互斥 */
+    private final Object lifecycleLock = new Object();
 
     private Playwright playwright;
     private Browser browser;
@@ -122,24 +129,21 @@ public class BrowserSession implements AutoCloseable {
      * - 会话已关闭时拒绝新的调用。
      */
     public <T> T call(String action, Callable<T> task, long timeoutMs) {
-        if (closed) {
-            throw new BusinessException(409, "浏览器会话已关闭，无法执行：" + action);
-        }
+        // 会话线程内重入：直接执行，避免自己等待自己
         if (Thread.currentThread() == owner) {
+            if (closed.get()) {
+                throw closedError(action);
+            }
             return invoke(action, task);
         }
-        Future<T> future = thread.submit(() -> {
-            // 会话线程首次执行时绑定所有者，后续同线程调用直接执行（重入）
-            if (owner == null) {
-                owner = Thread.currentThread();
+        Future<T> future;
+        // 与 close() 使用同一把生命周期锁：要么任务先入队、要么关闭先置位，不存在「置位后仍入队」的窗口
+        synchronized (lifecycleLock) {
+            if (closed.get()) {
+                throw closedError(action);
             }
-            activeCalls.incrementAndGet();
-            try {
-                return invoke(action, task);
-            } finally {
-                activeCalls.decrementAndGet();
-            }
-        });
+            future = submitToSessionThread(action, task);
+        }
         try {
             return future.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
@@ -164,13 +168,44 @@ public class BrowserSession implements AutoCloseable {
         }
     }
 
+    /**
+     * 提交到会话线程。任务入队后仍会二次校验 closed：
+     * 已排在队列里的任务在 close 之后执行时直接终止，不会再触碰已被释放的 Playwright 对象。
+     */
+    private <T> Future<T> submitToSessionThread(String action, Callable<T> task) {
+        try {
+            return thread.submit(() -> {
+                if (closed.get()) {
+                    throw closedError(action);
+                }
+                // 会话线程首次执行时绑定所有者，后续同线程调用直接执行（重入）
+                if (owner == null) {
+                    owner = Thread.currentThread();
+                }
+                activeCalls.incrementAndGet();
+                try {
+                    return invoke(action, task);
+                } finally {
+                    activeCalls.decrementAndGet();
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            // 会话线程已结束（abandon / close 抢先执行），统一按会话关闭处理
+            throw closedError(action);
+        }
+    }
+
+    private static BusinessException closedError(String action) {
+        return new BusinessException(409, "浏览器会话已关闭，无法执行：" + action);
+    }
+
     /** Page 只能在会话线程内使用（通过 call 进入），外部不得持有后跨线程调用 */
     public Page getPage() {
         return page;
     }
 
     public boolean isAlive() {
-        if (closed) {
+        if (closed.get()) {
             return false;
         }
         // 会话线程正在执行流程时无需再探测，直接视为存活，避免看门狗被长任务阻塞
@@ -204,16 +239,25 @@ public class BrowserSession implements AutoCloseable {
     /** 关闭会话：幂等；会话线程内重入时直接关闭，其他线程投递到会话线程执行 */
     @Override
     public void close() {
-        if (closed) {
+        if (!closed.compareAndSet(false, true)) {
+            // 已关闭或正在关闭：清理只执行一次，重复调用直接返回
             return;
         }
-        closed = true;
         if (Thread.currentThread() == owner) {
-            closeObjects();
+            runCleanup("close");
             thread.shutdown();
             return;
         }
-        Future<?> future = thread.submit(this::closeObjects);
+        Future<?> future;
+        synchronized (lifecycleLock) {
+            try {
+                future = thread.submit(() -> runCleanup("close"));
+            } catch (RejectedExecutionException e) {
+                // 会话线程已被 abandon 回收，清理由 abandon 负责
+                log.info("RPA 会话线程已结束，跳过重复清理：session={}", sessionNo);
+                return;
+            }
+        }
         try {
             future.get(CLOSE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
@@ -228,20 +272,38 @@ public class BrowserSession implements AutoCloseable {
     /**
      * 放弃不可用的会话：超时后会话线程可能仍卡在驱动调用中，
      * 这里先拒绝新调用并中断线程，再由守护线程兜底释放浏览器资源（不阻塞调用方）。
+     * CAS 保证并发触发时只有一次清理。
      */
     private void abandon(String action) {
-        closed = true;
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
         log.warn("RPA 会话操作超时，主动放弃：session={}，action={}", sessionNo, action);
         thread.shutdownNow();
-        Thread cleanup = new Thread(this::closeObjects, "rpa-session-cleanup-" + sessionNo);
+        Thread cleanup = new Thread(() -> runCleanup("abandon:" + action), "rpa-session-cleanup-" + sessionNo);
         cleanup.setDaemon(true);
         cleanup.start();
     }
 
+    /** 资源释放：CAS 保证只执行一次，成功/失败都留日志用于事后追踪 */
+    private void runCleanup(String reason) {
+        if (!cleanupStarted.compareAndSet(false, true)) {
+            return;
+        }
+        long start = System.currentTimeMillis();
+        try {
+            closeObjects();
+            log.info("RPA 会话资源已释放：session={}，reason={}，耗时={}ms",
+                    sessionNo, reason, System.currentTimeMillis() - start);
+        } catch (RuntimeException e) {
+            log.warn("RPA 会话资源释放失败：session={}，reason={}", sessionNo, reason, e);
+        }
+    }
+
     private void closeObjects() {
-        closeQuietly(context);
-        closeQuietly(browser);
-        closeQuietly(playwright);
+        closeQuietly(context, "context");
+        closeQuietly(browser, "browser");
+        closeQuietly(playwright, "playwright");
         context = null;
         browser = null;
         playwright = null;
@@ -258,14 +320,15 @@ public class BrowserSession implements AutoCloseable {
         }
     }
 
-    private static void closeQuietly(AutoCloseable closeable) {
+    private void closeQuietly(AutoCloseable closeable, String resource) {
         if (closeable == null) {
             return;
         }
         try {
             closeable.close();
-        } catch (Exception ignored) {
-            // 关闭失败不影响主流程
+        } catch (Exception e) {
+            // 关闭失败不阻断主流程，但必须留痕，便于判断浏览器/驱动是否真正释放
+            log.warn("RPA 会话资源关闭失败：session={}，resource={}，原因={}", sessionNo, resource, e.getMessage());
         }
     }
 }
