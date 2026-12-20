@@ -50,4 +50,30 @@
 
 ## 快速开始
 
-见 docs/development-plan.md 排期。Day 1 工程初始化完成后在此补充启动命令。
+### 本地开发
+
+前置：JDK 17、Maven 3.9、Node 20、MySQL 8。
+
+1. 复制 `.env.example` 为 `.env`，填写 `DB_PASSWORD`、`DEEPSEEK_API_KEY`
+2. 建库与迁移：`database/init.sql` → `database/migration/` 下 V2_0…V5_2 按序执行 → `database/seed.sql`（执行顺序见 [docs/database.md](docs/database.md) §迁移记录）
+3. 启动后端：`cd backend && mvn spring-boot:run`（8080，监听所有网卡）
+4. 启动前端：`cd frontend && npm install && npm run dev`（5173）
+5. 打开 http://localhost:5173 ；免登录 AI 对话体验 http://localhost:5173/ai-demo
+
+### 局域网访问（评审用另一台设备）
+
+开发服务器已监听所有网卡，`/api` 由 Vite 在服务端代理到后端的 8080，因此另一台设备只访问 5173 即可。
+
+- 查本机 IP：`ipconfig`（例如 172.20.10.13）
+- 另一台设备打开：`http://172.20.10.13:5173/ai-demo`
+- 前提：两台设备在同一局域网；Windows 防火墙需放行 Node 的 5173 端口（首次运行选"允许访问"）
+
+### Docker Compose 部署（正式地址）
+
+需要一台已安装 Docker 的机器（本仓库不包含 Docker 运行时）。
+
+1. `.env` 中补齐 `JWT_SECRET`（≥32 字符），`WEB_PORT` 可选（默认 8088，避开本地开发的 8080）
+2. 根目录执行 `docker compose up -d --build`
+3. 打开 `http://<部署机IP>:8088/ai-demo`
+
+MySQL 数据卷为空时，容器会按 01→10 顺序自动执行建表、V2_0…V5_2 迁移与种子数据；已有数据库升级仍按 [docs/database.md](docs/database.md) 手工执行迁移。

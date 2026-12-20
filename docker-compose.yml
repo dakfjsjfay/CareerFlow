@@ -1,0 +1,73 @@
+# CareerFlow-AI 部署编排：MySQL + 后端 + 前端（nginx 托管并反代 /api）
+# 使用方式（在本目录）：
+#   1. 复制 .env.example 为 .env，至少填 DB_PASSWORD / JWT_SECRET / DEEPSEEK_API_KEY
+#   2. docker compose up -d --build
+#   3. 打开 http://<本机IP>:${WEB_PORT:-8088}/ai-demo
+# 说明：MySQL 首次启动（数据卷为空）时按 01→10 顺序执行建表、迁移与种子数据；
+#       迁移脚本均为幂等脚本，仅供初始化使用，已有库升级仍按 docs/database.md 手工执行。
+
+name: careerflow
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: careerflow-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?请在 .env 中设置 DB_PASSWORD}
+      MYSQL_DATABASE: ai_resume
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - ./database/migration/V2_0__base.sql:/docker-entrypoint-initdb.d/02_V2_0__base.sql:ro
+      - ./database/migration/V2_0__admin.sql:/docker-entrypoint-initdb.d/03_V2_0__admin.sql:ro
+      - ./database/migration/V3_0__company.sql:/docker-entrypoint-initdb.d/04_V3_0__company.sql:ro
+      - ./database/migration/V3_0__company_seed.sql:/docker-entrypoint-initdb.d/05_V3_0__company_seed.sql:ro
+      - ./database/migration/V4_0__job_credibility.sql:/docker-entrypoint-initdb.d/06_V4_0__job_credibility.sql:ro
+      - ./database/migration/V5_0__rpa.sql:/docker-entrypoint-initdb.d/07_V5_0__rpa.sql:ro
+      - ./database/migration/V5_1__rpa_active_token.sql:/docker-entrypoint-initdb.d/08_V5_1__rpa_active_token.sql:ro
+      - ./database/migration/V5_2__job_application_unique.sql:/docker-entrypoint-initdb.d/09_V5_2__job_application_unique.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/10_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    container_name: careerflow-backend
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USERNAME: root
+      DB_PASSWORD: ${DB_PASSWORD:?请在 .env 中设置 DB_PASSWORD}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?请在 .env 中设置 DEEPSEEK_API_KEY}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-pro}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      TZ: Asia/Shanghai
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: careerflow-frontend
+    ports:
+      # 默认 8088，避开本机开发时后端占用的 8080
+      - "${WEB_PORT:-8088}:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
