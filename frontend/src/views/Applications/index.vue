@@ -241,7 +241,12 @@ onMounted(() => {
           投递关联具体简历版本；状态由后端状态机校验，每次流转留痕，超期未更新自动进入待跟进提醒。
         </p>
       </div>
-      <el-button data-testid="applications-refresh" @click="refreshAll">刷新</el-button>
+      <div class="head-actions">
+        <el-button data-testid="applications-refresh" @click="refreshAll">刷新</el-button>
+        <el-button type="primary" plain @click="$router.push('/applications/rpa')">
+          智能投递
+        </el-button>
+      </div>
     </header>
 
     <el-tabs v-model="activeTab" class="applications-tabs">
@@ -501,6 +506,11 @@ onMounted(() => {
   justify-content: space-between;
   align-items: flex-start;
   margin-bottom: 16px;
+}
+
+.head-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .eyebrow {

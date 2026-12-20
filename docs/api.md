@@ -939,6 +939,8 @@ JD 解析请求：
 | applied_at | appliedAt |
 | next_follow_up_at / last_follow_up_at | nextFollowUpAt / lastFollowUpAt |
 | feedback_type / feedback_content | feedbackType / feedbackContent |
+| target_platform / job_url / apply_message | targetPlatform / jobUrl / applyMessage |
+| current_step / failure_reason / application_id | currentStep / failureReason / applicationId |
 
 其余字段名一致（如 id、skill、weight、note）。**新增字段必须先在本文件登记。**
 
@@ -1059,3 +1061,86 @@ JD 解析请求：
 - 漏斗与版本效果按 `application_history` 中**到达过的最高阶段**累计，被拒绝的记录仍计入此前的已读/面试阶段
 - 所有 rate 为 0~1 小数，前端负责格式化为百分比
 - 反馈分布固定返回四种偏好类型（无数据时 count=0），统计数据严格按当前用户隔离
+
+## 17. RPA 智能投递（rpa，决赛冲刺新增）
+
+浏览器自动化辅助投递：系统打开岗位页并预填信息，**登录与最终提交均由用户本人确认**，不保存招聘账号密码、不绕过验证码/风控。当前仅适配 BOSS 直聘（targetPlatform=BOSS_ZHIPIN）。
+
+| 接口 | 方法 | 说明 |
+|---|---|---|
+| /api/rpa/tasks | POST | 创建投递任务 |
+| /api/rpa/tasks | GET | 任务列表（分页，query status 筛选） |
+| /api/rpa/tasks/{id} | GET | 任务详情（含浏览器实时读取的岗位信息 readJobInfo） |
+| /api/rpa/tasks/{id}/start | POST | 启动（仅 PENDING） |
+| /api/rpa/tasks/{id}/pause | POST | 暂停（STARTING/WAITING_LOGIN/FILLING） |
+| /api/rpa/tasks/{id}/resume | POST | 继续（仅 PAUSED，按 currentStep 恢复到原执行态） |
+| /api/rpa/tasks/{id}/cancel | POST | 取消（非终态，立即关闭浏览器会话） |
+| /api/rpa/tasks/{id}/confirm | POST | 用户确认提交（仅 WAITING_CONFIRM） |
+| /api/rpa/tasks/{id}/logs | GET | 执行日志增量拉取（query afterId、limit） |
+| /api/rpa/tasks/{id}/message | POST | 重新生成 AI 投递话术（仅 PENDING/PAUSED） |
+
+所有接口要求登录，任务归属校验失败一律 404。
+
+创建任务：
+
+```json
+{
+  "jobId": 1001,
+  "resumeVersionId": 3,
+  "targetPlatform": "BOSS_ZHIPIN",
+  "jobUrl": "https://www.zhipin.com/job_detail/xxx.html",
+  "applyMessage": "可选；留空则由 AI 基于已确认档案事实生成"
+}
+```
+
+校验：岗位存在 → 404；简历版本属于当前用户 → 404；targetPlatform 不在白名单 → 400；jobUrl 域名不在平台白名单（zhipin.com）→ 400；该岗位已有投递记录 → 409；同岗位同平台已有活动任务（uk_rpa_active）→ 409。
+
+确认提交：
+
+```json
+{ "action": "SUBMIT" }
+```
+
+返回：`{ "result": "SUCCESS|UNKNOWN", "task": {...} }`。
+
+- SUCCESS：适配器检测到明确成功标识 → 复用 §11 创建投递记录、回填 applicationId、状态 → SUBMITTED、关闭浏览器
+- UNKNOWN：未检测到成功标识 → 保持 WAITING_CONFIRM，由用户在浏览器中确认后重试
+- 检测到验证码/风控 → FAILED，绝不绕过
+
+状态机（只能由后端流转，非法转移 409）：
+
+```text
+PENDING → STARTING → WAITING_LOGIN → FILLING → WAITING_CONFIRM → SUBMITTED
+STARTING / WAITING_LOGIN / FILLING ↔ PAUSED（继续时按 currentStep 恢复）
+任意非终态 → FAILED / CANCELLED
+```
+
+执行步骤（currentStep）：CREATED → OPEN_PAGE → WAIT_LOGIN → READ_JOB → FILL_FORM → UPLOAD_RESUME → WAIT_CONFIRM → SUBMIT → DONE。登录等待上限 180 秒，暂停期间不计时。
+
+日志：rpa_task_log 记录任务 ID / 用户 ID / 岗位 ID / 简历版本 ID / 步骤 / 时间 / 结果 / 异常原因；**禁止写入账号密码、Cookie、Token 等敏感认证信息**。
+
+## 18. AI 体验（ai-demo，决赛冲刺新增）
+
+免登录演示对话，展示 AI 多轮对话与结构化信息提取。使用隔离演示数据：不读写任何用户档案/简历/投递，对话历史由前端持有，服务端不存储。
+
+| 接口 | 方法 | 说明 |
+|---|---|---|
+| /api/ai-demo/chat | POST | 演示对话（permitAll） |
+
+请求：
+
+```json
+{
+  "clientToken": "demo-m5abc123-xxxx（前端生成的访客标识，仅用于限流）",
+  "message": "我在校期间做过一个 Spring Boot 项目",
+  "history": [{ "role": "user", "content": "..." }, { "role": "assistant", "content": "..." }]
+}
+```
+
+返回：
+
+```json
+{ "code": 200, "message": "success", "data": { "reply": "...", "extracted": { "skills": ["Spring Boot"] } } }
+```
+
+限流（内存实现，超出返回 429）：单 IP 10 次/分钟、单 clientToken 30 次/天、全局 500 次/天、单条消息 ≤1000 字、历史 ≤20 条且仅允许 user/assistant 角色（防止注入 system 指令）。AI 调用统一走现有 AIService，体验数据不落库。

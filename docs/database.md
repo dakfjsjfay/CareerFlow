@@ -403,6 +403,8 @@ status ∈ {APPLIED, READ, INTERVIEW_INVITED, NO_RESPONSE}
 | job_application | INDEX(user_id, status)、INDEX(next_follow_up_at)、INDEX(channel) |
 | application_history | INDEX(application_id, created_at) |
 | user_feedback | INDEX(user_id)、INDEX(job_id) |
+| rpa_task | **UNIQUE(user_id, job_id, target_platform, active_token)**；INDEX(user_id, id) |
+| rpa_task_log | INDEX(task_id, id) |
 
 ## 8. 数据隔离规则（所有接口必须校验）
 
@@ -421,6 +423,8 @@ status ∈ {APPLIED, READ, INTERVIEW_INVITED, NO_RESPONSE}
 | user_feedback | user_id 校验 |
 | resume_draft | user_id 校验；resume_id 存在时经 resume.user_id 二次校验 |
 | resume_edit_history | user_id 校验；draft_id / resume_id 存在时同样校验归属 |
+| rpa_task | user_id 校验；归属失败返回 404 |
+| rpa_task_log | 经 task_id → rpa_task.user_id 校验 |
 
 **禁止仅凭前端传来的 ID 查询或修改任何数据。**
 
@@ -528,4 +532,41 @@ mysql -u <user> -p ai_resume < database/migration/V2_0__admin.sql  # 按需提�
 ```bash
 mysql -u <user> -p ai_resume < database/migration/V3_0__company.sql       # 可重复执行
 mysql -u <user> -p ai_resume < database/migration/V3_0__company_seed.sql  # 导入 251 家企业
+```
+
+### 10.2 决赛冲刺增量（迁移脚本 `database/migration/V5_0__rpa.sql`）
+
+RPA 智能投递：仅新增两张表，不修改任何已有表结构，可重复执行。
+
+`rpa_task`（RPA 投递任务主表）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `user_id` / `job_id` / `resume_version_id` | BIGINT NOT NULL | 归属用户、岗位、绑定的简历版本（不可覆盖） |
+| `target_platform` | VARCHAR(30) NOT NULL | 目标平台，当前仅 BOSS_ZHIPIN |
+| `job_url` | VARCHAR(500) NOT NULL | 岗位页 URL，保存前做域名白名单校验 |
+| `apply_message` | TEXT NULL | 用户确认后的投递话术 |
+| `status` | VARCHAR(20) NOT NULL | PENDING/STARTING/WAITING_LOGIN/FILLING/WAITING_CONFIRM/PAUSED/SUBMITTED/FAILED/CANCELLED |
+| `current_step` | VARCHAR(50) NULL | 执行步骤标识，供暂停恢复与前端时间轴 |
+| `failure_reason` | VARCHAR(500) NULL | 失败原因（FAILED 时填写） |
+| `application_id` | BIGINT NULL | 确认成功回填 job_application 主键 |
+| `active_token` | VARCHAR(36) NULL | 活动任务占位 UUID，终态置 NULL；配合 uk_rpa_active 唯一索引保证同用户同岗位同平台仅一个活动任务 |
+| `created_at` / `started_at` / `finished_at` / `updated_at` | DATETIME | 时间戳 |
+
+索引：`uk_rpa_active(user_id, job_id, target_platform, active_token)`（active_token 为 NULL 时唯一索引不冲突）、`idx_rpa_user(user_id, id)`。
+
+`rpa_task_log`（执行日志）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `task_id` / `user_id` / `job_id` / `resume_version_id` | BIGINT NOT NULL | 关联任务，user/job/version 冗余便于归属校验与排查 |
+| `step` | VARCHAR(50) NOT NULL | 步骤标识：OPEN_PAGE/WAIT_LOGIN/READ_JOB/FILL_FORM/UPLOAD_RESUME/WAIT_CONFIRM/SUBMIT/DONE |
+| `level` | VARCHAR(10) NOT NULL | INFO / WARN / ERROR |
+| `message` | VARCHAR(1024) NOT NULL | 执行结果或异常原因；**严禁写入账号密码、Cookie、Token 等敏感信息** |
+| `created_at` | DATETIME NOT NULL | 记录时间 |
+
+索引：`idx_rpa_log_task(task_id, id)`（前端 afterId 增量轮询）。
+
+```bash
+mysql -u <user> -p ai_resume < database/migration/V5_0__rpa.sql  # 可重复执行
 ```

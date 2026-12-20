@@ -103,6 +103,13 @@
             <version>${mybatis-plus.version}</version>
         </dependency>
 
+        <!-- Playwright：RPA 智能投递浏览器自动化（复用本机 Chrome，不下载浏览器内核） -->
+        <dependency>
+            <groupId>com.microsoft.playwright</groupId>
+            <artifactId>playwright</artifactId>
+            <version>1.49.0</version>
+        </dependency>
+
         <!-- MySQL 驱动（版本由 Spring Boot BOM 管理） -->
         <dependency>
             <groupId>com.mysql</groupId>

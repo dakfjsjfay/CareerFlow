@@ -11,6 +11,7 @@ import {
   OfficeBuilding,
   Plus,
   Promotion,
+  Position,
   Suitcase,
   TrendCharts,
   User,
@@ -49,6 +50,7 @@ const menuGroups: MenuGroup[] = [
       { path: '/jobs', title: '岗位中心', icon: Suitcase },
       { path: '/companies', title: '企业库', icon: OfficeBuilding },
       { path: '/applications', title: '投递管理', icon: Promotion },
+      { path: '/applications/rpa', title: '智能投递', icon: Position },
     ],
   },
   {

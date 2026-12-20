@@ -17,6 +17,12 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true, title: '注册' },
   },
   {
+    path: '/ai-demo',
+    name: 'AiDemo',
+    component: () => import('@/views/AiDemo/index.vue'),
+    meta: { public: true, title: 'AI 对话体验' },
+  },
+  {
     path: '/workspace/new',
     name: 'WorkspaceNew',
     component: () => import('@/views/Workspace/index.vue'),
@@ -94,6 +100,12 @@ const routes: RouteRecordRaw[] = [
         name: 'Applications',
         component: () => import('@/views/Applications/index.vue'),
         meta: { title: '投递管理' },
+      },
+      {
+        path: 'applications/rpa',
+        name: 'RpaApply',
+        component: () => import('@/views/Rpa/Index.vue'),
+        meta: { title: '智能投递' },
       },
       {
         path: 'analytics',
